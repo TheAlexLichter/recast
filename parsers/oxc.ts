@@ -18,6 +18,7 @@ export interface OxcParserOptions {
   range?: boolean;
   preserveParens?: boolean;
   showSemanticErrors?: boolean;
+  experimentalRawTransfer?: boolean;
 }
 
 interface RecastParserOptions {
@@ -65,11 +66,13 @@ interface OxcParseResult {
   errors: OxcError[];
 }
 
+const oxcParser = require("oxc-parser");
 const parseSync: (
   filename: string,
   source: string,
   options: OxcParserOptions,
-) => OxcParseResult = require("oxc-parser").parseSync;
+) => OxcParseResult = oxcParser.parseSync;
+const rawTransferSupported: boolean = oxcParser.rawTransferSupported();
 
 export function createOxcParser(parserOptions: OxcParserOptions = {}) {
   const {
@@ -77,6 +80,7 @@ export function createOxcParser(parserOptions: OxcParserOptions = {}) {
     lang = "tsx",
     astType = "ts",
     preserveParens = true,
+    experimentalRawTransfer = rawTransferSupported,
     ...baseOptions
   } = parserOptions;
 
@@ -89,6 +93,7 @@ export function createOxcParser(parserOptions: OxcParserOptions = {}) {
         // Oxc does not currently expose tokens. Explicit parenthesis nodes
         // let Recast preserve parentheses without token look-behind/ahead.
         preserveParens,
+        experimentalRawTransfer,
         range: baseOptions.range ?? recastOptions.range,
         sourceType: baseOptions.sourceType ?? recastOptions.sourceType,
       });
@@ -170,15 +175,10 @@ export function parse(
   return parser.parse(source, options);
 }
 
-function normalizeAst(
-  value: unknown,
-  source: string,
-  seen = new Set<object>(),
-): void {
-  if (!value || typeof value !== "object" || seen.has(value)) {
+function normalizeAst(value: unknown, source: string): void {
+  if (!value || typeof value !== "object") {
     return;
   }
-  seen.add(value);
 
   const node = value as OffsetNode;
 
@@ -325,9 +325,9 @@ function normalizeAst(
   Object.keys(node).forEach((key) => {
     const child = node[key];
     if (Array.isArray(child)) {
-      child.forEach((item) => normalizeAst(item, source, seen));
+      child.forEach((item) => normalizeAst(item, source));
     } else {
-      normalizeAst(child, source, seen);
+      normalizeAst(child, source);
     }
   });
 }
@@ -478,12 +478,10 @@ function getImportAttributesKeyword(
 function addLocations(
   value: unknown,
   getLocation: (offset: number) => Position,
-  seen = new Set<object>(),
 ): void {
-  if (!value || typeof value !== "object" || seen.has(value)) {
+  if (!value || typeof value !== "object") {
     return;
   }
-  seen.add(value);
 
   const node = value as OffsetNode;
   if (typeof node.start === "number" && typeof node.end === "number") {
@@ -499,9 +497,9 @@ function addLocations(
     }
     const child = node[key];
     if (Array.isArray(child)) {
-      child.forEach((item) => addLocations(item, getLocation, seen));
+      child.forEach((item) => addLocations(item, getLocation));
     } else {
-      addLocations(child, getLocation, seen);
+      addLocations(child, getLocation);
     }
   });
 }
